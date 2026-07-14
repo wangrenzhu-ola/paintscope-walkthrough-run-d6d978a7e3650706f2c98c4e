@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# Credentials and local service configuration must never be committed.
+.env
+.env.*
+*.xcconfig.local
+Secrets.xcconfig

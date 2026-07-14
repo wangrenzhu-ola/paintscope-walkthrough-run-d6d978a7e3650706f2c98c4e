@@ -29,6 +29,57 @@ final class ScopeEngineTests: XCTestCase {
         XCTAssertTrue(issues.contains(.unsupportedItem(room: "Kitchen")))
     }
 
+    func testAssistedDraftKeepsRoomsSeparateAndPreservesSourceLinks() {
+        let kitchenSource = Evidence(kind: .photo, title: "Kitchen walls", content: "", localAssetName: "kitchen.jpg")
+        let bedroomSource = Evidence(kind: .transcript, title: "Bedroom note", content: "Walls and trim")
+        let kitchen = RoomScope(name: "Kitchen", kind: .interiorRoom, evidence: [kitchenSource])
+        let bedroom = RoomScope(name: "Bedroom", kind: .interiorRoom, evidence: [bedroomSource])
+        let walkthrough = Walkthrough(title: "Oak Street", rooms: [kitchen, bedroom])
+        let response = AssistedDraftResponse(rooms: [
+            AssistedRoomDraft(
+                roomID: kitchen.id,
+                items: [ScopeItem(category: .surface, detail: "Kitchen walls", sourceIDs: [kitchenSource.id], origin: .assistedDraft)],
+                questions: []
+            ),
+            AssistedRoomDraft(
+                roomID: bedroom.id,
+                items: [ScopeItem(category: .surface, detail: "Bedroom walls and trim", sourceIDs: [bedroomSource.id], origin: .assistedDraft)],
+                questions: []
+            )
+        ])
+
+        let updated = ScopeEngine.apply(response, to: walkthrough)
+
+        XCTAssertEqual(updated.rooms[0].scopeItems.map(\.detail), ["Kitchen walls"])
+        XCTAssertEqual(updated.rooms[0].scopeItems[0].sourceIDs, [kitchenSource.id])
+        XCTAssertEqual(updated.rooms[1].scopeItems.map(\.detail), ["Bedroom walls and trim"])
+        XCTAssertEqual(updated.rooms[1].scopeItems[0].sourceIDs, [bedroomSource.id])
+    }
+
+    func testUncertaintyAndMissingCabinetDecisionRemainVisible() {
+        let note = Evidence(kind: .transcript, title: "Kitchen note", content: "Trim condition uncertain")
+        let trim = ScopeItem(
+            category: .preparation,
+            detail: "Confirm trim preparation after inspection",
+            sourceIDs: [note.id],
+            confidence: .uncertain,
+            origin: .assistedDraft
+        )
+        let cabinets = OpenQuestion(
+            text: "Are cabinets included?",
+            status: .unresolved,
+            sourceIDs: [note.id]
+        )
+        let walkthrough = Walkthrough(
+            title: "Oak Street",
+            rooms: [RoomScope(name: "Kitchen", kind: .interiorRoom, evidence: [note], scopeItems: [trim], questions: [cabinets])]
+        )
+
+        XCTAssertEqual(walkthrough.rooms[0].scopeItems[0].confidence, .uncertain)
+        XCTAssertEqual(walkthrough.rooms[0].questions[0].text, "Are cabinets included?")
+        XCTAssertEqual(walkthrough.rooms[0].questions[0].status, .unresolved)
+    }
+
     func testEditingDeletingResolvingAndConfirmingPersistsOnlyCurrentVersion() throws {
         let source = Evidence(kind: .transcript, title: "Note", content: "Walls, not cabinets")
         let kept = ScopeItem(category: .surface, detail: "Paint kitchen walls", sourceIDs: [source.id], origin: .assistedDraft, wasEdited: true)
