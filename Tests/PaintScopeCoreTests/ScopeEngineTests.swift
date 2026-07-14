@@ -56,6 +56,64 @@ final class ScopeEngineTests: XCTestCase {
         XCTAssertEqual(updated.rooms[1].scopeItems[0].sourceIDs, [bedroomSource.id])
     }
 
+    func testAssistedResponseRejectsCrossRoomSourcesAndUnsupportedClaims() {
+        let kitchenSource = Evidence(kind: .transcript, title: "Kitchen note", content: "Walls are 12 feet wide", isSelectedForCloud: true)
+        let bedroomSource = Evidence(kind: .transcript, title: "Bedroom note", content: "Trim is uncertain", isSelectedForCloud: true)
+        let kitchen = RoomScope(name: "Kitchen", kind: .interiorRoom, evidence: [kitchenSource])
+        let bedroom = RoomScope(name: "Bedroom", kind: .interiorRoom, evidence: [bedroomSource])
+        let walkthrough = Walkthrough(title: "Oak Street", rooms: [kitchen, bedroom])
+        let preview = ScopeEngine.requestPreview(for: walkthrough)
+
+        let crossRoom = AssistedDraftResponse(rooms: [
+            AssistedRoomDraft(
+                roomID: kitchen.id,
+                items: [ScopeItem(category: .surface, detail: "Paint walls", sourceIDs: [bedroomSource.id], origin: .assistedDraft)],
+                questions: []
+            )
+        ])
+        let commercial = AssistedDraftResponse(rooms: [
+            AssistedRoomDraft(
+                roomID: kitchen.id,
+                items: [ScopeItem(category: .surface, detail: "Paint walls for $800", sourceIDs: [kitchenSource.id], origin: .assistedDraft)],
+                questions: []
+            )
+        ])
+        let inventedDimension = AssistedDraftResponse(rooms: [
+            AssistedRoomDraft(
+                roomID: kitchen.id,
+                items: [ScopeItem(category: .surface, detail: "Paint the 14 foot wall", sourceIDs: [kitchenSource.id], origin: .assistedDraft)],
+                questions: []
+            )
+        ])
+
+        XCTAssertFalse(ScopeEngine.responseIsSourceLinkedAndBounded(crossRoom, preview: preview))
+        XCTAssertFalse(ScopeEngine.responseIsSourceLinkedAndBounded(commercial, preview: preview))
+        XCTAssertFalse(ScopeEngine.responseIsSourceLinkedAndBounded(inventedDimension, preview: preview))
+    }
+
+    func testAssistedResponseAcceptsSupportedDimensionsAndLeavesQuestionsOpen() {
+        let source = Evidence(kind: .transcript, title: "Kitchen note", content: "Walls are 12 feet wide; cabinets were not discussed", isSelectedForCloud: true)
+        let room = RoomScope(name: "Kitchen", kind: .interiorRoom, evidence: [source])
+        let preview = ScopeEngine.requestPreview(for: Walkthrough(title: "Oak Street", rooms: [room]))
+        let valid = AssistedDraftResponse(rooms: [
+            AssistedRoomDraft(
+                roomID: room.id,
+                items: [ScopeItem(category: .surface, detail: "Paint the 12 foot wall", sourceIDs: [source.id], origin: .assistedDraft)],
+                questions: [OpenQuestion(text: "Are cabinets included?", sourceIDs: [source.id])]
+            )
+        ])
+        let silentlyResolved = AssistedDraftResponse(rooms: [
+            AssistedRoomDraft(
+                roomID: room.id,
+                items: [],
+                questions: [OpenQuestion(text: "Are cabinets included?", status: .resolved, resolution: "No", sourceIDs: [source.id])]
+            )
+        ])
+
+        XCTAssertTrue(ScopeEngine.responseIsSourceLinkedAndBounded(valid, preview: preview))
+        XCTAssertFalse(ScopeEngine.responseIsSourceLinkedAndBounded(silentlyResolved, preview: preview))
+    }
+
     func testUncertaintyAndMissingCabinetDecisionRemainVisible() {
         let note = Evidence(kind: .transcript, title: "Kitchen note", content: "Trim condition uncertain")
         let trim = ScopeItem(
@@ -156,6 +214,18 @@ final class ScopeEngineTests: XCTestCase {
         XCTAssertEqual(reopened, confirmed)
         XCTAssertEqual(reopened.confirmedScope?.rooms[0].scopeItems[0].sourceIDs, [evidence.id])
         XCTAssertEqual(reopened.confirmedScope?.rooms[0].questions[0].resolution, "Homeowner will reply")
+    }
+
+    func testChangesAfterConfirmationRemainAnUnconfirmedDraft() throws {
+        let item = ScopeItem(category: .surface, detail: "Paint walls")
+        let room = RoomScope(name: "Hall", kind: .interiorRoom, scopeItems: [item])
+        let confirmed = try ScopeEngine.confirm(Walkthrough(title: "Maple Street", rooms: [room]))
+        var edited = confirmed
+        edited.rooms[0].scopeItems[0].detail = "Paint walls and trim"
+
+        XCTAssertFalse(confirmed.hasUnconfirmedChanges)
+        XCTAssertTrue(edited.hasUnconfirmedChanges)
+        XCTAssertEqual(confirmed.confirmedScope?.rooms[0].scopeItems[0].detail, "Paint walls")
     }
 
     func testEmptyWalkthroughCannotConfirm() {

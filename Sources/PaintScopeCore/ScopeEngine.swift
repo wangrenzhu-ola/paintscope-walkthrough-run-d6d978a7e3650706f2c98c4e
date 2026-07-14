@@ -27,6 +27,11 @@ public enum ScopeValidationIssue: Equatable, CustomStringConvertible {
 }
 
 public enum ScopeEngine {
+    private static let commercialClaimPattern = #"(?i)([$€£¥]|\b(price|pricing|cost|quote|estimate|invoice|subtotal|total)\b)"#
+    private static let numericClaimExpression = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z])\d+(?:[.,]\d+)?(?![A-Za-z])"#
+    )
+
     public static func requestPreview(for walkthrough: Walkthrough) -> DraftRequestPreview {
         let rooms = walkthrough.rooms.compactMap { room -> DraftRequestRoom? in
             let evidence = room.evidence
@@ -60,6 +65,42 @@ public enum ScopeEngine {
         }
         updated.updatedAt = Date()
         return updated
+    }
+
+    public static func responseIsSourceLinkedAndBounded(
+        _ response: AssistedDraftResponse,
+        preview: DraftRequestPreview
+    ) -> Bool {
+        let previewRooms = Dictionary(uniqueKeysWithValues: preview.rooms.map { ($0.roomID, $0) })
+        let responseRoomIDs = response.rooms.map(\.roomID)
+        guard !responseRoomIDs.isEmpty,
+              Set(responseRoomIDs).count == responseRoomIDs.count,
+              Set(responseRoomIDs) == Set(previewRooms.keys) else { return false }
+
+        return response.rooms.allSatisfy { room in
+            guard let previewRoom = previewRooms[room.roomID],
+                  !room.items.isEmpty || !room.questions.isEmpty else { return false }
+            let evidenceByID = Dictionary(uniqueKeysWithValues: previewRoom.evidence.map { ($0.evidenceID, $0) })
+            let validEvidenceIDs = Set(evidenceByID.keys)
+
+            let itemsAreValid = room.items.allSatisfy { item in
+                !item.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !item.sourceIDs.isEmpty &&
+                Set(item.sourceIDs).isSubset(of: validEvidenceIDs) &&
+                item.confidence != .unsupported &&
+                item.origin == .assistedDraft &&
+                claimsAreBounded(item.detail, sourceIDs: item.sourceIDs, evidenceByID: evidenceByID)
+            }
+            let questionsAreValid = room.questions.allSatisfy { question in
+                !question.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !question.sourceIDs.isEmpty &&
+                Set(question.sourceIDs).isSubset(of: validEvidenceIDs) &&
+                question.status == .unresolved &&
+                question.resolution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !containsCommercialClaim(question.text)
+            }
+            return itemsAreValid && questionsAreValid
+        }
     }
 
     public static func validationIssues(for walkthrough: Walkthrough) -> [ScopeValidationIssue] {
@@ -121,6 +162,34 @@ public enum ScopeEngine {
         }
         lines.append("Prepared from reviewed walkthrough evidence. No pricing is included.")
         return lines.joined(separator: "\n")
+    }
+
+    private static func claimsAreBounded(
+        _ detail: String,
+        sourceIDs: [UUID],
+        evidenceByID: [UUID: DraftRequestEvidence]
+    ) -> Bool {
+        guard !containsCommercialClaim(detail) else { return false }
+        let claimedNumbers = numbers(in: detail)
+        guard !claimedNumbers.isEmpty else { return true }
+        let reviewedNumbers = Set(
+            sourceIDs
+                .compactMap { evidenceByID[$0]?.reviewedText }
+                .flatMap(numbers)
+        )
+        return claimedNumbers.isSubset(of: reviewedNumbers)
+    }
+
+    private static func containsCommercialClaim(_ text: String) -> Bool {
+        text.range(of: commercialClaimPattern, options: .regularExpression) != nil
+    }
+
+    private static func numbers(in text: String) -> Set<String> {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        let string = text as NSString
+        return Set(numericClaimExpression.matches(in: text, range: range).map {
+            string.substring(with: $0.range)
+        })
     }
 }
 

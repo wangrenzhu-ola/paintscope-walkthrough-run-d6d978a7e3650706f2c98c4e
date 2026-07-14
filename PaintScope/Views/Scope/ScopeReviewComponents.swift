@@ -32,7 +32,24 @@ struct ReviewStateCard: View {
     }
 
     private var editedCount: Int {
-        walkthrough.rooms.flatMap(\.scopeItems).filter(\.wasEdited).count
+        let currentItems = walkthrough.rooms.flatMap(\.scopeItems)
+        guard let confirmed = walkthrough.confirmedScope else {
+            return currentItems.filter(\.wasEdited).count
+        }
+        let previous = Dictionary(uniqueKeysWithValues: confirmed.rooms.flatMap(\.scopeItems).map { ($0.id, $0) })
+        return currentItems.filter { item in
+            guard let oldItem = previous[item.id] else { return false }
+            return oldItem != item
+        }.count
+    }
+
+    private var decisionChangeCount: Int {
+        guard let confirmed = walkthrough.confirmedScope else {
+            return walkthrough.rooms.flatMap(\.questions).filter { $0.status != .unresolved }.count
+        }
+        let previous = Dictionary(uniqueKeysWithValues: confirmed.rooms.flatMap(\.questions).map { ($0.id, $0) })
+        let current = Dictionary(uniqueKeysWithValues: walkthrough.rooms.flatMap(\.questions).map { ($0.id, $0) })
+        return Set(previous.keys).union(current.keys).filter { previous[$0] != current[$0] }.count
     }
 
     var body: some View {
@@ -47,6 +64,7 @@ struct ReviewStateCard: View {
                     DiffMetric(value: currentIDs.subtracting(previousIDs).count, label: "Added")
                     DiffMetric(value: previousIDs.subtracting(currentIDs).count, label: "Removed")
                     DiffMetric(value: editedCount, label: "Edited")
+                    DiffMetric(value: decisionChangeCount, label: "Decisions")
                 }
                 Text("Reconfirming replaces the saved scope snapshot with exactly the current room sections below.")
                     .font(.caption)
@@ -146,8 +164,8 @@ struct ReviewRoomSection: View {
                         }
                         Text(item.detail)
                             .foregroundColor(FieldPalette.ink)
+                        ReviewSourceLinks(sourceIDs: item.sourceIDs, evidence: room.evidence)
                         HStack {
-                            Label("\(item.sourceIDs.count) source\(item.sourceIDs.count == 1 ? "" : "s")", systemImage: "link")
                             Spacer()
                             StatusPill(
                                 text: item.confidence.title,
@@ -169,17 +187,20 @@ struct ReviewRoomSection: View {
                         .foregroundColor(FieldPalette.secondaryInk)
                     ForEach(room.questions) { question in
                         Button(action: { onEditQuestion(question.id) }) {
-                            HStack(alignment: .top) {
-                                Image(systemName: question.status == .resolved ? "checkmark.circle.fill" : "questionmark.circle.fill")
-                                    .foregroundColor(question.status == .resolved ? FieldPalette.action : FieldPalette.caution)
-                                Text(question.text)
-                                    .foregroundColor(FieldPalette.ink)
-                                    .multilineTextAlignment(.leading)
-                                Spacer()
-                                StatusPill(
-                                    text: question.status.title,
-                                    color: question.status == .resolved ? FieldPalette.action : FieldPalette.caution
-                                )
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .top) {
+                                    Image(systemName: question.status == .resolved ? "checkmark.circle.fill" : "questionmark.circle.fill")
+                                        .foregroundColor(question.status == .resolved ? FieldPalette.action : FieldPalette.caution)
+                                    Text(question.text)
+                                        .foregroundColor(FieldPalette.ink)
+                                        .multilineTextAlignment(.leading)
+                                    Spacer()
+                                    StatusPill(
+                                        text: question.status.title,
+                                        color: question.status == .resolved ? FieldPalette.action : FieldPalette.caution
+                                    )
+                                }
+                                ReviewSourceLinks(sourceIDs: question.sourceIDs, evidence: room.evidence)
                             }
                             .fieldCard()
                         }
@@ -188,6 +209,30 @@ struct ReviewRoomSection: View {
                 }
             }
         }
+    }
+}
+
+private struct ReviewSourceLinks: View {
+    let sourceIDs: [UUID]
+    let evidence: [Evidence]
+
+    private var linkedSources: [Evidence] {
+        evidence.filter { sourceIDs.contains($0.id) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if linkedSources.isEmpty {
+                Label("No linked source (manual entry)", systemImage: "link.badge.plus")
+                    .foregroundColor(FieldPalette.secondaryInk)
+            } else {
+                ForEach(linkedSources) { source in
+                    Label("\(source.kind.title): \(source.title)", systemImage: "link")
+                        .foregroundColor(FieldPalette.secondaryInk)
+                }
+            }
+        }
+        .font(.caption)
     }
 }
 

@@ -5,6 +5,7 @@ enum DraftServiceError: LocalizedError {
     case unavailable
     case invalidEndpoint
     case noSelectedEvidence
+    case missingLocalMedia
     case invalidResponse
     case transport(String)
 
@@ -16,6 +17,8 @@ enum DraftServiceError: LocalizedError {
             return "The secure draft service must use an HTTPS address."
         case .noSelectedEvidence:
             return "Select at least one reviewed source before requesting a draft."
+        case .missingLocalMedia:
+            return "A selected photo is no longer available on this device. Review the exact source selection before trying again."
         case .invalidResponse:
             return "The assisted draft could not be verified. Your local evidence is unchanged."
         case .transport(let message):
@@ -62,26 +65,28 @@ final class KimiDraftService {
             completion(.failure(.noSelectedEvidence))
             return
         }
-        guard
-            let rawEndpoint = UserDefaults.standard.string(forKey: Self.endpointKey),
-            let endpoint = URL(string: rawEndpoint),
-            endpoint.scheme?.lowercased() == "https"
-        else {
+        guard let rawEndpoint = UserDefaults.standard.string(forKey: Self.endpointKey) else {
             completion(.failure(.unavailable))
             return
         }
+        guard let endpoint = URL(string: rawEndpoint), endpoint.scheme?.lowercased() == "https" else {
+            completion(.failure(.invalidEndpoint))
+            return
+        }
 
-        let images = preview.rooms
-            .flatMap(\.evidence)
-            .compactMap { source -> ImagePayload? in
-                guard source.kind == .photo,
-                      let data = MediaStore.shared.data(named: source.localAssetName) else { return nil }
-                return ImagePayload(
-                    evidenceID: source.evidenceID,
-                    mediaType: "image/jpeg",
-                    base64Data: data.base64EncodedString()
-                )
-            }
+        let selectedPhotos = preview.rooms.flatMap(\.evidence).filter { $0.kind == .photo }
+        let images = selectedPhotos.compactMap { source -> ImagePayload? in
+            guard let data = MediaStore.shared.data(named: source.localAssetName) else { return nil }
+            return ImagePayload(
+                evidenceID: source.evidenceID,
+                mediaType: "image/jpeg",
+                base64Data: data.base64EncodedString()
+            )
+        }
+        guard images.count == selectedPhotos.count else {
+            completion(.failure(.missingLocalMedia))
+            return
+        }
         let envelope = RequestEnvelope(
             schemaVersion: "paintscope.kimi-draft-request.v1",
             instruction: "Return painting scope items and missing-decision questions grouped by room. Every item must cite evidence_id values. Never infer prices, dimensions, materials, hazards, or unstated inclusions. Mark uncertainty explicitly.",
@@ -103,7 +108,7 @@ final class KimiDraftService {
                     result = .failure(.transport("service returned \(http.statusCode)."))
                 } else if let data = data,
                           let decoded = try? JSONDecoder().decode(AssistedDraftResponse.self, from: data),
-                          Self.responseIsSourceLinked(decoded, preview: preview) {
+                          ScopeEngine.responseIsSourceLinkedAndBounded(decoded, preview: preview) {
                     result = .success(decoded)
                 } else {
                     result = .failure(.invalidResponse)
@@ -112,24 +117,6 @@ final class KimiDraftService {
             }.resume()
         } catch {
             completion(.failure(.transport(error.localizedDescription)))
-        }
-    }
-
-    private static func responseIsSourceLinked(
-        _ response: AssistedDraftResponse,
-        preview: DraftRequestPreview
-    ) -> Bool {
-        let validRoomIDs = Set(preview.rooms.map(\.roomID))
-        let validEvidenceIDs = Set(preview.rooms.flatMap(\.evidence).map(\.evidenceID))
-        return response.rooms.allSatisfy { room in
-            validRoomIDs.contains(room.roomID) &&
-            room.items.allSatisfy { item in
-                !item.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                !item.sourceIDs.isEmpty &&
-                Set(item.sourceIDs).isSubset(of: validEvidenceIDs) &&
-                item.origin == .assistedDraft
-            } &&
-            room.questions.allSatisfy { Set($0.sourceIDs).isSubset(of: validEvidenceIDs) }
         }
     }
 }

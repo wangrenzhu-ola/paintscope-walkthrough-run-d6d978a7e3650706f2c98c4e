@@ -230,6 +230,11 @@ public struct Walkthrough: Identifiable, Codable, Equatable {
         self.rooms = rooms
         self.confirmedScope = confirmedScope
     }
+
+    public var hasUnconfirmedChanges: Bool {
+        guard let confirmedScope = confirmedScope else { return false }
+        return rooms != confirmedScope.rooms
+    }
 }
 
 public struct DraftRequestPreview: Codable, Equatable {

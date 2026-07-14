@@ -86,14 +86,25 @@ private struct WalkthroughHeader: View {
         walkthrough.rooms.flatMap(\.questions).filter { $0.status == .unresolved }.count
     }
 
+    private var statusText: String {
+        if walkthrough.confirmedScope == nil { return "Working draft" }
+        return walkthrough.hasUnconfirmedChanges ? "Draft changes" : "Confirmed"
+    }
+
+    private var statusColor: Color {
+        walkthrough.confirmedScope != nil && !walkthrough.hasUnconfirmedChanges
+            ? FieldPalette.action
+            : FieldPalette.caution
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 FieldSectionHeader(eyebrow: "On-site scope", title: walkthrough.title)
                 Spacer()
                 StatusPill(
-                    text: walkthrough.confirmedScope == nil ? "Working draft" : "Confirmed",
-                    color: walkthrough.confirmedScope == nil ? FieldPalette.caution : FieldPalette.action
+                    text: statusText,
+                    color: statusColor
                 )
             }
             if !walkthrough.addressNote.isEmpty {
@@ -208,15 +219,28 @@ private struct ScopeNextStepCard: View {
     let onReview: () -> Void
     let onShare: () -> Void
 
+    private var title: String {
+        if walkthrough.confirmedScope == nil { return "Review and confirm" }
+        return walkthrough.hasUnconfirmedChanges ? "Draft changes pending" : "Confirmed scope"
+    }
+
+    private var guidance: String {
+        if walkthrough.confirmedScope == nil {
+            return "Check every source-linked item, resolve or defer open decisions with a reason, then confirm explicitly."
+        }
+        if walkthrough.hasUnconfirmedChanges {
+            return "The saved scope remains unchanged. Review and reconfirm the current draft before it replaces the confirmed version; sharing still uses the prior confirmed snapshot."
+        }
+        return "The share preview uses the confirmed snapshot, including rooms, preparation, exclusions, and unresolved decisions—never pricing."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             FieldSectionHeader(
                 eyebrow: "Before leaving",
-                title: walkthrough.confirmedScope == nil ? "Review and confirm" : "Confirmed scope"
+                title: title
             )
-            Text(walkthrough.confirmedScope == nil
-                 ? "Check every source-linked item, resolve or defer open decisions with a reason, then confirm explicitly."
-                 : "The share preview uses the confirmed snapshot, including rooms, preparation, exclusions, and unresolved decisions—never pricing.")
+            Text(guidance)
                 .font(.subheadline)
                 .foregroundColor(FieldPalette.secondaryInk)
             Button(action: onReview) {

@@ -101,6 +101,17 @@ private struct ProjectRow: View {
         walkthrough.rooms.reduce(0) { $0 + $1.evidence.count }
     }
 
+    private var statusText: String {
+        if walkthrough.confirmedScope == nil { return "Draft" }
+        return walkthrough.hasUnconfirmedChanges ? "Draft changes" : "Confirmed"
+    }
+
+    private var statusColor: Color {
+        walkthrough.confirmedScope != nil && !walkthrough.hasUnconfirmedChanges
+            ? FieldPalette.action
+            : FieldPalette.caution
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
@@ -117,8 +128,8 @@ private struct ProjectRow: View {
                 }
                 Spacer()
                 StatusPill(
-                    text: walkthrough.confirmedScope == nil ? "Draft" : "Confirmed",
-                    color: walkthrough.confirmedScope == nil ? FieldPalette.caution : FieldPalette.action
+                    text: statusText,
+                    color: statusColor
                 )
             }
             HStack(spacing: 14) {
