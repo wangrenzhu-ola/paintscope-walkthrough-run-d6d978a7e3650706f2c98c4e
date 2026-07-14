@@ -1,0 +1,60 @@
+name: PaintScopeWalkthrough
+options:
+  bundleIdPrefix: com.appfactory
+  deploymentTarget:
+    iOS: "14.0"
+  xcodeVersion: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  PaintScopeWalkthrough:
+    type: application
+    platform: iOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/PaintScopeCore
+      - path: PaintScope
+        excludes:
+          - Resources/Info.plist
+          - Resources/PrivacyInfo.xcprivacy
+    resources:
+      - path: PaintScope/Resources/Assets.xcassets
+      - path: PaintScope/Resources/PrivacyInfo.xcprivacy
+    info:
+      path: PaintScope/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: PaintScope
+        UILaunchScreen: {}
+        NSCameraUsageDescription: PaintScope uses the camera only when you choose to capture room evidence.
+        NSPhotoLibraryUsageDescription: PaintScope lets you select specific room photos as evidence.
+        NSMicrophoneUsageDescription: PaintScope records only the spoken room note you start.
+        NSSpeechRecognitionUsageDescription: PaintScope transcribes the room note on device for your review.
+        UIApplicationSupportsIndirectInputEvents: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.appfactory.paintscope.walkthrough
+        PRODUCT_NAME: PaintScope
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "14.0"
+        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.0"
+schemes:
+  PaintScopeWalkthrough:
+    build:
+      targets:
+        PaintScopeWalkthrough: all
+    run:
+      config: Debug
+    archive:
+      config: Release

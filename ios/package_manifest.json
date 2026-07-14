@@ -1,0 +1,14 @@
+{
+  "schema_version": "appfactory.ios-package-manifest.v1",
+  "product_name": "PaintScope Walkthrough",
+  "bundle_identifier": "com.appfactory.paintscope.walkthrough",
+  "minimum_ios_version": "14.0",
+  "swift_language_version": "5.0",
+  "xcode_project": "PaintScopeWalkthrough.xcodeproj",
+  "app_scheme": "PaintScopeWalkthrough",
+  "host_test_command": "swift test",
+  "privacy_manifest": "PaintScope/Resources/PrivacyInfo.xcprivacy",
+  "local_persistence": "Application Support/PaintScope",
+  "assisted_draft_boundary": "HTTPS backend proxy; no provider credential in client",
+  "simulator_runtime_policy": "SKIPPED_BY_SOURCE_VERIFICATION_ONLY_ACCEPTANCE_POLICY"
+}
