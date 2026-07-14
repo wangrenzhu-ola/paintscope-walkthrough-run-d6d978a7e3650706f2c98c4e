@@ -10,3 +10,6 @@ xcuserdata/
 .env.*
 *.xcconfig.local
 Secrets.xcconfig
+
+# Dispatcher evidence is durable local proof, not product source.
+.appfactory-evidence/
